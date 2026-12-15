@@ -302,10 +302,27 @@ async function putFile(b,name,share){
   if(share&&navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]});return}catch(e){if(e.name==='AbortError')throw e}}
   const u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);
 }
+// ===== บันทึกสถิติลง Google Sheet (ดูวิธีตั้งค่าใน LOG-SETUP.md) =====
+const LOG_URL='https://script.google.com/macros/s/AKfycbyxRdbZ3kIVVtpWNlB1wLyyZCu-8vl1Of0XtqrXHbpzAL8pgCguCIMu1G798Ha5WA3p/exec';   // วาง URL ของ Apps Script (ลงท้าย /exec) ถ้าเว้นว่าง = ไม่บันทึก
+const LOG_KEY='ftPxvSZlskAh';   // รหัสสั้นๆ ต้องตรงกับ KEY ใน Apps Script
+const LQ='ecard.q';
+const qget=()=>{try{return JSON.parse(localStorage.getItem(LQ)||'[]')}catch(e){return[]}};
+const qset=a=>{try{localStorage.setItem(LQ,JSON.stringify(a.slice(-300)))}catch(e){}};
+async function postLog(rows){
+  try{await fetch(LOG_URL,{method:'POST',mode:'no-cors',keepalive:rows.length<40,headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({k:LOG_KEY,rows})});return true}catch(e){return false}
+}
+async function flushQ(){const q=qget();if(!LOG_URL||!q.length)return;qset([]);for(let i=0;i<q.length;i+=50){if(!(await postLog(q.slice(i,i+50)))){qset(q.slice(i));return}}}
+async function logSend(list,how){
+  if(!LOG_URL)return;
+  const t=new Date().toISOString(),branch=$('branch').value,sender=$('sender').value.trim(),card=occ().label;
+  const rows=list.map(c=>({t,customer:c||'',branch,sender,card,how}));
+  for(let i=0;i<rows.length;i+=50){const part=rows.slice(i,i+50);if(!(await postLog(part)))qset(qget().concat(part))}
+  flushQ();
+}
 const quiet=e=>e&&(e.code==='declined'||e.name==='AbortError');
 async function saveOne(){
   const b=await blob();
-  try{await putFile(b,fname(),true);const n=curName();if(S.multi&&n){sent.add(n);drawBatch()}say('บันทึกรูปแล้ว')}
+  try{await putFile(b,fname(),true);const n=curName();logSend([n],'ส่งรูป');if(S.multi&&n){sent.add(n);drawBatch()}say('บันทึกรูปแล้ว')}
   catch(e){if(quiet(e)){say('ยกเลิกการบันทึก');return}showHold();say('บันทึกตรงๆ ไม่ได้ กดค้างที่รูปด้านบนเพื่อบันทึกแทน')}
 }
 $('bSave').addEventListener('click',saveOne);
@@ -315,11 +332,11 @@ async function zipAll(){
   try{
     for(let i=0;i<n.length;i++){S.cur=i;say('กำลังสร้างการ์ด '+(i+1)+'/'+n.length);render();z.file(String(i+1).padStart(2,'0')+' '+fname().replace(/^TheTouch /,''),await blob());await new Promise(r=>setTimeout(r,0))}
     const zb=await z.generateAsync({type:'blob',compression:'STORE'});
-    S.cur=keep;render();await putFile(zb,'TheTouch ecards.zip',false);say('บันทึก ZIP แล้ว');
+    S.cur=keep;render();await putFile(zb,'TheTouch ecards.zip',false);logSend(n,'ZIP');say('บันทึก ZIP แล้ว');
   }catch(e){S.cur=keep;render();if(!quiet(e))say('บันทึก ZIP ไม่สำเร็จ')}
 }
 $('bCopyImg').addEventListener('click',async()=>{
-  try{await navigator.clipboard.write([new ClipboardItem({'image/png':new Promise(r=>cv.toBlob(r,'image/png'))})]);say('คัดลอกรูปแล้ว วางในแชต LINE ได้เลย')}
+  try{await navigator.clipboard.write([new ClipboardItem({'image/png':new Promise(r=>cv.toBlob(r,'image/png'))})]);logSend([curName()],'คัดลอกรูป');say('คัดลอกรูปแล้ว วางในแชต LINE ได้เลย')}
   catch(e){showHold();say('คัดลอกรูปไม่ได้ในเครื่องนี้ กดค้างที่รูปแทน')}
 });
 async function copyTxt(){try{await navigator.clipboard.writeText(chatText());say('คัดลอกข้อความแล้ว')}catch(e){say('คัดลอกไม่ได้ ลองเลือกข้อความในช่องแล้วคัดลอกเอง')}}
@@ -364,6 +381,7 @@ let raf=0;function upd(){$('cnt').textContent=$('msg').value.length+'/260';cance
 drawOcc();syncMulti();setMsg();drawPresets();upd();
 Promise.all(['600 40px Anuphan','400 40px Anuphan','500 40px Anuphan','italic 600 40px "Cormorant Garamond"','600 40px "Cormorant Garamond"','300 40px Outfit','300 40px "Noto Serif"','300 40px "Noto Serif Thai"','italic 500 40px "Cormorant Garamond"','300 40px Prompt','400 40px Prompt','italic 400 40px Prompt','500 40px Prompt','600 40px Prompt'].map(f=>document.fonts.load(f,'กขค Abc 2027'))).then(upd,upd);
 document.fonts.ready.then(upd);
+if(LOG_URL){const sm=document.createElement('small');sm.textContent='ระบบบันทึกสถิติการสร้างการ์ด (ชื่อลูกค้า สาขา และชื่อผู้ส่ง) ไว้ใช้ภายในบริษัท';$('contact').parentNode.appendChild(sm);flushQ()}
 }
 </script>
 </body>
